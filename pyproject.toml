@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ivpid"
+description = "Simple PID controller in pure Python"
+readme = "README.md"
+requires-python = ">=3.6"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Caner Durmusoglu" }]
+keywords = ["pid", "controller", "control", "raspberry-pi"]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/ivmech/ivPID"
+Documentation = "https://ivmech.github.io/ivPID"
+
+[tool.setuptools]
+py-modules = ["PID"]
+
+[tool.setuptools.dynamic]
+version = { attr = "PID.__version__" }

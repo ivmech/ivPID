@@ -20,9 +20,9 @@
 # description     :python pid controller
 # author          :Caner Durmusoglu
 # date            :20151218
-# version         :0.1
+# version         :1.0.0
 # notes           :
-# python_version  :2.7
+# python_version  :3
 # ==============================================================================
 
 """Ivmech PID Controller is simple implementation of a Proportional-Integral-Derivative (PID) Controller in the Python Programming Language.
@@ -30,8 +30,17 @@ More information about PID Controller: http://en.wikipedia.org/wiki/PID_controll
 """
 import time
 
+__version__ = "1.0.0"
+
+
 class PID:
     """PID Controller
+
+    Set the target with the ``SetPoint`` attribute, call :meth:`update` with
+    each new measurement and read the result from the ``output`` attribute.
+
+    ``current_time`` is in seconds and defaults to ``time.time()``. Pass it to
+    the constructor and to every :meth:`update` to run on simulated time.
     """
 
     def __init__(self, P=0.2, I=0.0, D=0.0, current_time=None):
@@ -40,32 +49,41 @@ class PID:
         self.Ki = I
         self.Kd = D
 
+        self.SetPoint = 0.0
         self.sample_time = 0.00
-        self.current_time = current_time if current_time is not None else time.time()
-        self.last_time = self.current_time
+        self.windup_guard = 20.0
+        self.output_min = None
+        self.output_max = None
+        self.derivative_on_measurement = False
 
         self.clear()
 
-    def clear(self):
-        """Clears PID computations and coefficients"""
-        self.SetPoint = 0.0
+        self.current_time = current_time if current_time is not None else time.time()
+        self.last_time = self.current_time
 
+    def clear(self):
+        """Clears the terms, the output and the time of the last update.
+
+        Gains, SetPoint and settings are kept. The first :meth:`update` after
+        this restarts the clock, so the time in between is not integrated.
+        """
         self.PTerm = 0.0
         self.ITerm = 0.0
         self.DTerm = 0.0
         self.last_error = 0.0
-
-        # Windup Guard
-        self.int_error = 0.0
-        self.windup_guard = 20.0
+        self.last_feedback = None
+        self.last_time = None
 
         self.output = 0.0
 
     def update(self, feedback_value, current_time=None):
-        """Calculates PID value for given reference feedback
+        r"""Calculates PID value for given reference feedback
 
         .. math::
             u(t) = K_p e(t) + K_i \int_{0}^{t} e(t)dt + K_d {de}/{dt}
+
+        The result is stored in ``output``. Nothing changes if less than
+        ``sample_time`` seconds have passed since the last calculation.
 
         .. figure:: images/pid_1.png
            :align:   center
@@ -76,11 +94,13 @@ class PID:
         error = self.SetPoint - feedback_value
 
         self.current_time = current_time if current_time is not None else time.time()
-        delta_time = self.current_time - self.last_time
-        delta_error = error - self.last_error
+        restarted = self.last_time is None
+        delta_time = 0.0 if restarted else self.current_time - self.last_time
 
-        if (delta_time >= self.sample_time):
+        if restarted or delta_time >= self.sample_time:
             self.PTerm = self.Kp * error
+
+            last_iterm = self.ITerm
             self.ITerm += error * delta_time
 
             if (self.ITerm < -self.windup_guard):
@@ -90,13 +110,30 @@ class PID:
 
             self.DTerm = 0.0
             if delta_time > 0:
-                self.DTerm = delta_error / delta_time
+                if not self.derivative_on_measurement:
+                    self.DTerm = (error - self.last_error) / delta_time
+                elif self.last_feedback is not None:
+                    self.DTerm = (self.last_feedback - feedback_value) / delta_time
 
-            # Remember last time and last error for next calculation
+            # Remember last time and last values for next calculation
             self.last_time = self.current_time
             self.last_error = error
+            self.last_feedback = feedback_value
 
-            self.output = self.PTerm + (self.Ki * self.ITerm) + (self.Kd * self.DTerm)
+            output = self.PTerm + (self.Ki * self.ITerm) + (self.Kd * self.DTerm)
+
+            # At a limit, do not let the integral push further past it
+            integral_change = self.Ki * (self.ITerm - last_iterm)
+            if self.output_max is not None and output > self.output_max:
+                output = self.output_max
+                if integral_change > 0:
+                    self.ITerm = last_iterm
+            elif self.output_min is not None and output < self.output_min:
+                output = self.output_min
+                if integral_change < 0:
+                    self.ITerm = last_iterm
+
+            self.output = output
 
     def setKp(self, proportional_gain):
         """Determines how aggressively the PID reacts to the current error with setting Proportional Gain"""
@@ -119,11 +156,33 @@ class PID:
         to increase as this accumulated error is unwound
         (offset by errors in the other direction).
         The specific problem is the excess overshooting.
+
+        The limit applies to the accumulated error, before it is multiplied by
+        Ki: the integral part of the output stays within Ki * windup.
         """
         self.windup_guard = windup
 
     def setSampleTime(self, sample_time):
         """PID that should be updated at a regular interval.
-        Based on a pre-determined sampe time, the PID decides if it should compute or return immediately.
+        Based on a pre-determined sample time, the PID decides if it should compute or return immediately.
         """
         self.sample_time = sample_time
+
+    def setOutputLimits(self, minimum=None, maximum=None):
+        """Keeps the output between minimum and maximum, for example 0 and 100
+        for a PWM duty cycle. None means no limit on that side.
+
+        While the output is at a limit, the integral does not grow further
+        towards it. New limits apply from the next calculation.
+        """
+        if minimum is not None and maximum is not None and minimum >= maximum:
+            raise ValueError("minimum must be less than maximum")
+        self.output_min = minimum
+        self.output_max = maximum
+
+    def setDerivativeOnMeasurement(self, enabled=True):
+        """Calculates the derivative from the measurement instead of the error,
+        so that changing the SetPoint does not make the output jump (derivative
+        kick). Off by default.
+        """
+        self.derivative_on_measurement = enabled

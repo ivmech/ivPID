@@ -20,9 +20,9 @@
 #description     :python pid controller test
 #author          :Caner Durmusoglu
 #date            :20151218
-#version         :0.1
+#version         :1.0.0
 #notes           :
-#python_version  :2.7
+#python_version  :3
 #dependencies    : matplotlib, numpy, scipy
 #==============================================================================
 
@@ -30,8 +30,7 @@ import PID
 import time
 import matplotlib.pyplot as plt
 import numpy as np
-#from scipy.interpolate import spline
-from scipy.interpolate import BSpline, make_interp_spline #  Switched to BSpline
+from scipy.interpolate import make_interp_spline
 
 def test_pid(P = 0.2,  I = 0.0, D= 0.0, L=100):
     """Self-test PID class
@@ -76,16 +75,13 @@ def test_pid(P = 0.2,  I = 0.0, D= 0.0, L=100):
     time_sm = np.array(time_list)
     time_smooth = np.linspace(time_sm.min(), time_sm.max(), 300)
 
-    # feedback_smooth = spline(time_list, feedback_list, time_smooth)
-    # Using make_interp_spline to create BSpline
     helper_x3 = make_interp_spline(time_list, feedback_list)
     feedback_smooth = helper_x3(time_smooth)
 
     plt.plot(time_smooth, feedback_smooth)
     plt.plot(time_list, setpoint_list)
     plt.xlim((0, L))
-    plt.ylim((min(feedback_list)-0.5, max(feedback_list)+0.5))
-    plt.xlabel('time (s)')
+    plt.xlabel('step')
     plt.ylabel('PID (PV)')
     plt.title('TEST PID')
 
